@@ -55,10 +55,12 @@ down:
 obs:
 	$(MAKE) up OBS=true
 
-# Replaces the whole catalogue, so it always ends with the same products. Then writes the IDs
-# seeded with no stock, which the order scenarios in bench/scenarios use for orders that must fail
+# Replaces the whole catalogue, so it always ends with the same products. VACUUM ANALYZE because a
+# freshly loaded table is slow to read until autovacuum reaches it, about a minute (TASK-37). Then
+# writes the IDs seeded with no stock, which bench/scenarios use for orders that must fail
 seed:
 	$(COMPOSE) exec -T catalog python -m catalog.seed
+	$(COMPOSE) exec -T postgres psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -c "VACUUM ANALYZE products"
 	@mkdir -p bench/results
 	$(COMPOSE) exec -T postgres psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -Atc \
 		"SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM products WHERE stock_quantity = 0" \

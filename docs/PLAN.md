@@ -2244,3 +2244,112 @@ Limits of these levels:
   their curves may lack the "above" point; ramp them on the server first.
 - E4's levels come from the measured cap per partition and the `e2-ttl-60` saga knee, not from a
   ramp of the E4 entries.
+
+## Run module (TASK-38)
+
+### Sequence
+
+`bench/core/runner.py`, `run(name, flags, scenario, params, results_dir, during=None)`. Every
+experiment calls it once per run; none has its own copy of the sequence.
+
+1. write `flags` into `.env`, keeping every other line
+2. `docker compose down -v --remove-orphans`, both Compose files
+3. `make up OBS=true`, 600 s timeout. It starts Postgres and Kafka, runs the migrations, creates the
+   topics and then starts the services. The ticket's order (start, wait, then migrate) would start
+   consumers on topics and tables that do not exist yet (TASK-35). The monitoring stack is always
+   on, since the Prometheus results need it.
+4. poll `docker compose ps --all` every second until every container is healthy, 180 s timeout; a
+   container that has exited fails the run at once with its name and exit code
+5. `make seed`: 100,000 products, `VACUUM ANALYZE products`, and `bench/results/zero_stock.json`.
+   The vacuum is new in `make seed`, because a freshly loaded table made catalog's p99 jump from
+   7 ms to 969 ms for about a minute (TASK-37)
+6. check every flag in the running containers, with the checks of the former smoke test (TASK-35):
+   Uvicorn workers and Celery pool children from `/proc`, the driver from psycopg2's C extension,
+   the cache TTL of a product key, the transport from the HTTP endpoints and the consumer groups,
+   partitions per topic, inventory and payments containers. A mismatch fails the run, naming the
+   flag and what was observed
+7. warm-up: `scenario` with `DURATION=WARMUP`, its summary kept as `<name>.warmup.json`
+8. measured run: `scenario` with `WARMUP=0`, summary `<name>.k6.json`, `during` alongside
+9. collect (below)
+10. in a `finally`: `docker compose down -v --remove-orphans`, then `.env` restored to what it was
+
+Every command has a timeout (120 s, 600 s for `make up` and `make seed`, k6 its duration plus
+120 s). A container that is unhealthy, a flag that did not apply, a failed command or an exception
+in `during` raises `Failed`; the container logs (`docker compose logs --timestamps`) go to
+`<name>.log` with the reason and traceback at the top before the teardown, so a failed run never
+leaves containers for the next one to trip over.
+
+Warm-up and measurement are two k6 runs, not one with `WARMUP`, so the measured window and the
+start of `during` are exact. Between them the load stops for the 1–2 s k6's container takes to
+start.
+
+### during
+
+A function with no arguments, run in a thread from the moment the measured k6 run starts, about a
+second before its first request; the experiment decides inside it when to act, for example stopping
+a container after 30 s or starting a profiler. The run waits for it up to 120 s after k6 ends, and
+an exception in it fails the run.
+
+### Record
+
+One flat dict, for the experiment to write as a CSV row: `name`, `scenario`, the nine flags, the
+k6 parameters, `valid`, `invalid_reason`, `failed_share`, then:
+
+- **k6** (`bench/core/collect.py`, from `<name>.k6.json`): `k6_count`, `k6_rate_per_second`,
+  `k6_error_rate`, `k6_errors`, `k6_dropped_iterations`, `k6_latency_ms_{min,med,avg,p90,p95,p99,max}`,
+  the same per endpoint (`k6_product_…`, `k6_list_…`, `k6_order_…`), `k6_order_statuses_*`,
+  `k6_started_at`, `k6_total_seconds`.
+- **Prometheus**, range queries over `[k6_started_at, k6_started_at + k6_total_seconds]` at the 5 s
+  scrape step, each as `<metric>_mean` and `<metric>_max` over the window's samples:
+
+| Metric | Query | Per |
+|---|---|---|
+| `cpu` | `rate(container_cpu_usage_seconds_total[15s])`, in CPUs | container, e.g. `cpu_catalog_1`, and `cpu_k6` |
+| `memory_mib` | `container_memory_working_set_bytes` | container |
+| `consumer_lag` | `sum(kafka_consumergroup_lag)` | consumer group |
+| `queue_depth` | `redis_key_size` in redis-broker | — |
+| `queue_wait_seconds` | `rate(…_sum[15s]) / rate(…_count[15s])` of `celery_task_queue_wait_seconds` | — |
+| `cache_hit_ratio` | hits / (hits + misses), `rate(…[15s])` | `product`, `product_list` |
+| `outbox_lag_seconds` | as queue wait, of `outbox_lag_seconds` | service |
+
+Before querying, the module polls until every target has been scraped after the window ends
+(`min(timestamp(up))`), 60 s timeout, so the last samples are in.
+
+The columns depend on the run: a container, group or cache that has no series in the window has no
+column (consumer lag before any group has committed an offset, the cache hit ratio with the cache
+off), and one whose samples are all NaN (a histogram with no events) is empty. An experiment's CSV
+has to take the union of its records' columns.
+
+What the numbers mean:
+
+- Histogram metrics are the mean over each 15 s, so their `_max` is the worst 15 s, not the worst
+  event, and `_mean` is the mean of those, not weighted by events.
+- The 15 s rate window reaches back before the window's start, into the gap and the warm-up.
+- With `UVICORN_WORKERS` above 1, cache hit ratio and outbox lag come from one worker per scrape
+  and are unusable (TASK-36); with `CELERY_CONCURRENCY` above 1, queue wait comes from one pool
+  child (TASK-10). CPU, memory, consumer lag and queue depth do not go through a service's registry
+  and are complete.
+
+### Invalid runs
+
+A run where more than 5 % of the requests failed (`k6_errors`) or were never sent
+(`k6_dropped_iterations`) is returned with `valid` false and a reason, and its logs are written.
+Dropped requests count because an outage shows up mostly as dropped requests, not as errors: with
+catalog stopped for 15 s of a 40 s run at 100/s, k6 counted 1.1 % errors and 1,735 dropped
+requests, 44 % of the total, as its VUs hung on connections to the stopped container. 5 % is the
+threshold of the 5xx alert (TASK-27).
+
+### Measured
+
+Local Docker, `e2-ttl-60`, `catalog.js` at 100/s, 10 s warm-up, 40 s measured:
+
+- A full run took 103 s from `down -v` to teardown, and its record had 144 columns: 4,001 requests,
+  100.03/s, no errors, p99 12 ms, catalog 0.09 CPUs on average, k6 0.03.
+- `during` stopping redis-cache 9 s into the measured window and starting it again 11 s later: both
+  times fell inside the window recorded from k6.
+- `CACHE_TTL_SECONDS: 10` with the write to `.env` suppressed: failed with
+  `flag not applied: CACHE_TTL_SECONDS=10 but TTL 60`, before any load, with the log written.
+- catalog stopped for 15 s by `during`: `valid` false, `44.0% of requests failed or dropped`.
+- An unplanned fault in the first version (Compose's warnings on stderr were parsed as JSON):
+  the run failed with the traceback and the logs in `<name>.log`.
+- After each of these, no container of the project was left and `.env` was identical to before.

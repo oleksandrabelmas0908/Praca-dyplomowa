@@ -55,9 +55,14 @@ down:
 obs:
 	$(MAKE) up OBS=true
 
-# Replaces the whole catalogue, so it always ends with the same products
+# Replaces the whole catalogue, so it always ends with the same products. Then writes the IDs
+# seeded with no stock, which the order scenarios in bench/scenarios use for orders that must fail
 seed:
 	$(COMPOSE) exec -T catalog python -m catalog.seed
+	@mkdir -p bench/results
+	$(COMPOSE) exec -T postgres psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -Atc \
+		"SELECT coalesce(json_agg(id ORDER BY id), '[]') FROM products WHERE stock_quantity = 0" \
+		> bench/results/zero_stock.json
 
 # Partition counts cannot change in place, so every topic is deleted and created again with the
 # current KAFKA_PARTITIONS. Events still on the topics are lost. Ends like make up, so the other

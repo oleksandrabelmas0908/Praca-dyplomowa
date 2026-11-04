@@ -14,6 +14,7 @@ services:
     networks:
       - shop
     cpus: 4.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 1g
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${POSTGRES_USER}", "-d", "${POSTGRES_DB}"]
@@ -42,6 +43,7 @@ services:
     networks:
       - shop
     cpus: 2.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 1g
     healthcheck:
       test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx64m /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null"]
@@ -59,6 +61,7 @@ services:
     networks:
       - shop
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -78,6 +81,7 @@ services:
     networks:
       - shop
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -111,6 +115,7 @@ services:
     networks:
       - shop
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 256m
     depends_on:
       postgres:
@@ -152,6 +157,7 @@ services:
       redis-cache:
         condition: service_healthy
     cpus: 4.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 4g
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
@@ -199,6 +205,7 @@ services:
       kafka:
         condition: service_healthy
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
@@ -240,6 +247,7 @@ services:
       kafka:
         condition: service_healthy
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
@@ -281,6 +289,7 @@ services:
       kafka:
         condition: service_healthy
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
@@ -323,6 +332,7 @@ services:
       redis-broker:
         condition: service_healthy
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')"]
@@ -367,6 +377,7 @@ services:
       redis-broker:
         condition: service_healthy
     cpus: 2.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 1g
     healthcheck:
       test: ["CMD-SHELL", "celery -A billing.tasks inspect ping --destination celery@$$HOSTNAME --timeout 5 > /dev/null"]
@@ -375,6 +386,25 @@ services:
       retries: 5
       start_period: 30s
       start_interval: 2s
+
+  # Load generator for bench/scenarios, started per run with docker compose run, see docs/PLAN.md.
+  # K6_CPUSET are cores no other container may use, so k6's own CPU use cannot slow the system it
+  # measures. cpus is the number of cores in K6_CPUSET. No healthcheck: it runs once and exits
+  k6:
+    image: grafana/k6@sha256:9bd01d6941fca969cb61bb57d2da5ee9b385fe2aa8881df3798c196564d6ace6  # 2.2.0
+    profiles:
+      - k6
+    environment:
+      CATALOG_URL: http://catalog:8000
+      ORDERS_URL: http://orders:8000
+    volumes:
+      - ./bench:/bench:ro
+    working_dir: /bench
+    networks:
+      - shop
+    cpus: 2.0
+    cpuset: "${K6_CPUSET}"
+    mem_limit: 4g
 
 networks:
   shop:

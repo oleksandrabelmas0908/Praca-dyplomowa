@@ -2057,3 +2057,190 @@ comment in `.env.example` gives 80 as the worst case, which leaves out the secon
 4. `make up` (with `OBS=true` for the monitoring), then `make reset`.
 5. Flush `redis-cache`, and restart billing-worker if Flower ran before.
 6. Warm up, then measure.
+
+## Load scenarios (TASK-37)
+
+### Scripts
+
+`bench/scenarios/`, k6 2.2.0. A script defines traffic only; which experiment it serves is decided
+by the `.env` flags of the entry it runs against.
+
+| Script | Traffic | Parameters | Experiments |
+|---|---|---|---|
+| `catalog.js` | `GET /catalog/products/{id}` (90 %) and `GET /catalog/products?limit=20&offset=…` (10 %) | `RATE`, `WARMUP`, `DURATION` | E1, E2 |
+| `orders.js` | `POST /orders`, 1 to 3 lines | `RATE`, `WARMUP`, `DURATION`, `NO_STOCK_SHARE` | E3, E4, E5 |
+| `mixed.js` | both at once, as two independent arrival rates | `RATE`, `WARMUP`, `DURATION`, `READ_SHARE`, `NO_STOCK_SHARE` | E1 |
+
+The ticket named E5 for `catalog.js`, and E4a, E4b, E4c and E6. This plan has no such
+experiments, and E5 (Celery) is fed by paid orders, so the table maps the scripts to E1–E5 as they
+are. `mixed.js` serves E1 because `DB_DRIVER` changes both catalog and orders.
+
+`common.js` holds what the three share: parameters, the scenario definition, the ID choice, the
+order body and the summary.
+
+### Open model
+
+Every script uses `constant-arrival-rate`: k6 starts requests on a fixed schedule whether or not
+earlier ones have returned. A closed model (a fixed number of VUs that each wait for their answer)
+slows down with the system and stops sending exactly when the system is slow, so the worst
+latencies are never sampled and p99 comes out too good (coordinated omission).
+
+k6 needs a free VU to start a request. VUs for 0.5 s of latency at `RATE` are created before the
+start, and up to 2 s on demand. A request k6 cannot start because all VUs are busy is not sent and
+is counted in `dropped_iterations`, which is in the summary: any noticeable count means the system
+was saturated and its latency is longer than the percentiles show. The cap exists because without
+it k6 grew to 20,000 VUs and its 2 GB limit at 2,000/s against a saturated catalog. With the cap,
+k6 used at most 2.2 GB of its 4 GB. Fewer VUs created up front (`RATE`/10) made k6 drop a handful of
+iterations at light load whenever one request stalled, because creating VUs mid-run is slow.
+
+`RATE` is per second, but each scenario's rate is set per minute, so a share of `RATE` in
+`mixed.js` need not be a whole number per second. Arrivals are evenly spaced, not Poisson.
+
+### Traffic
+
+**Catalog reads.** Product IDs follow a power law with exponent 1: `P(id ≤ k) = ln(k + 1) / ln(N + 1)`,
+N the product count read from `GET /catalog/products?limit=1` at setup. At 100,000 products the
+lowest 1,000 IDs get 60 % of requests and the lowest 32,600 (what 64 MB of cache holds, TASK-8)
+about 90 %. Uniform IDs would make nearly every read a miss and E2 would show no difference. List
+pages use the same law over the first 50 pages of 20. The 10 % list share, the 50 pages and the
+exponent are constants in `common.js`, the same in every run.
+
+**Orders.** 1 to 3 lines, equally likely, quantity 1, customer ID uniform from 1 to 10,000. Products
+are drawn uniformly from those with stock, so stock runs down evenly and the hot catalog products
+do not sell out first. With probability `NO_STOCK_SHARE` one line is a product seeded with no stock,
+which inventory rejects, so `NO_STOCK_SHARE` is the share of rejected orders as long as stock lasts.
+`make seed` writes those product IDs to `bench/results/zero_stock.json`, which the scripts read; the
+seed is deterministic, so the file only changes with the seed.
+
+**Mixed.** `RATE × READ_SHARE` reads as in `catalog.js` and the rest orders as in `orders.js`, each
+its own arrival rate, so slow orders do not hold back reads.
+
+### Parameters
+
+All required, no defaults; k6 stops at start with the name of a missing or out-of-range one.
+
+| Parameter | Meaning |
+|---|---|
+| `RATE` | requests per second, total across reads and orders in `mixed.js` |
+| `WARMUP` | seconds at `RATE` before measuring, 0 for none |
+| `DURATION` | measured seconds |
+| `NO_STOCK_SHARE` | 0 to 1, share of orders with a product that has no stock |
+| `READ_SHARE` | 0 to 1, share of `RATE` that is reads (`mixed.js`) |
+
+The warm-up is a separate k6 scenario at the same rate, tagged `phase: warmup`; the measured one
+starts when it ends and is tagged `phase: measure`. Only the measured phase is in the summary.
+
+### Summary
+
+`handleSummary` writes JSON to stdout, redirected into a file per run. A short line goes to
+stderr. Fields, measured phase only:
+
+| Field | |
+|---|---|
+| `params` | the parameters of the run |
+| `count`, `rate_per_second` | completed requests and their rate over `DURATION` |
+| `error_rate`, `errors` | share and number of responses that were not 2xx/3xx, timeouts included |
+| `latency_ms` | min, med, avg, p90, p95, p99, max of `http_req_duration` |
+| `dropped_iterations` | requests not sent because every VU was busy |
+| `endpoints` | the same per `product`, `list` and `order` |
+| `order_statuses` | orders by the status in the response: always `pending` under `kafka`, `paid` or `rejected` under `http` |
+
+Under `kafka` the final status of an order is in the database, not in the response, so paid and
+rejected counts and the time to the final status come from `orders` (`updated_at − created_at`).
+
+### Where k6 runs
+
+In the `k6` container on the Compose network, sending to `http://catalog:8000` and
+`http://orders:8000` by service name, so the requests take the same path between containers as
+the services' own calls. It has the profile `k6`, so `make up` does not start it.
+
+k6 gets cores of its own. Every other container, monitoring included, has
+`cpuset: ${SUT_CPUSET}` and k6 has `cpuset: ${K6_CPUSET}`, two disjoint sets in `.env`. `cpus` alone
+is a CFS quota, which limits how much CPU a container gets but not where it runs, so without the
+cpusets the load generator and the services would share cores and k6's own work would show up as
+longer response times of the system. `.env.example` splits 10 CPUs into 0–7 and 8–9; set both for
+the host. k6 used at most 0.62 of a core, at 2,500 requests per second against a saturated
+catalog, so two cores leave room.
+
+On Docker Desktop the cpusets pin containers to vCPUs of its Linux VM, and the VM's vCPUs are
+threads the host schedules among its other programs, so on a laptop the separation is not real.
+On a Linux server they are real cores. A separate host for k6 would also work, but would need the
+services' ports published and would add a network hop that the in-network runs do not have.
+
+Run, with the stack up and `make reset` done:
+
+```
+docker compose -f infra/docker-compose.yml --project-directory . run --rm -T k6 run -q \
+  -e RATE=800 -e WARMUP=60 -e DURATION=300 scenarios/catalog.js > bench/results/catalog.json
+```
+
+### Ramp test
+
+**Provisional: measured on the laptop** (Docker Desktop, 10 vCPUs, 16 GB), not on the measurement
+server. Repeat it there before the matrix is measured; these levels only fix the order of magnitude.
+
+Procedure: the same scripts at increasing constant rates, one step per rate, 10 s warm-up and 40 s
+measured. A ramp within one k6 run (`ramping-arrival-rate`) would mix the queue built at one rate
+into the next. Before each step the driver waits until no order and no invoice is pending; before
+each order step it reseeds 100,000 products and runs `VACUUM ANALYZE products`. A step counts as
+saturated with more than 1 % of iterations dropped or more than 1 % errors, and the ramp stops after
+two saturated steps. Under `kafka` the step also records orders still pending at its end, the
+invoice backlog, and p50/p99 of `updated_at − created_at` once drained.
+
+| Scenario, entry | Clean | Saturated | Knee |
+|---|---|---|---|
+| `catalog.js`, `e1-async-w1` (cache off) | 600/s p99 25 ms; once clean up to 1,200/s | 800–1,200/s in other runs: p99 0.3–0.9 s, hundreds dropped; 1,500/s p99 0.27 s; 2,000/s p50 7.6 s | **800–1,200/s** |
+| `catalog.js`, cache on, TTL 60 | 500/s p99 5 ms; once clean up to 2,000/s | 1,000/s p99 0.94 s in a second run, on `e3-http` (same catalog flags); 2,500/s 20,000 dropped in both | **1,000–2,000/s** |
+| `mixed.js`, `e1-async-w1`, `READ_SHARE=0.9` | 400/s p99 42 ms | 500/s p99 2.0 s, 876 dropped, invoices backlog not drained in 15 min | **400–500/s** |
+| `orders.js`, `e2-ttl-60`, billing-worker stopped (saga) | 150/s, end-to-end p50/p99 245/404 ms | 200/s end-to-end 1.3/2.7 s; 250/s 2,099 pending at the end, 7.6/11.8 s | **≈200/s** |
+| `orders.js`, `e2-ttl-60`, billing-worker running (invoices) | 40/s, no backlog | 50/s 493 invoices queued at the end, 60/s 1,059, 80/s 2,067 | **40–50/s** (36–44 invoices/s) |
+| `orders.js`, `e3-http` | 150/s p50 19 ms, p99 216 ms | 200/s p99 2.4 s, 196 dropped; 250/s 187/s achieved, p99 6.4 s | **150–200/s** |
+
+All at `NO_STOCK_SHARE=0.1`. Rejected orders came out at 9–13 % of the orders per step.
+
+What the ramp showed besides the knees:
+
+- **Run-to-run variance on the laptop is large.** The same catalog step was clean in one run and
+  saturated in another, and the cache-on knee moved between 1,000/s and 2,000/s. Near a knee, latency
+  depends on stalls on the host as much as on the configuration. This is the main reason the levels
+  must be measured again on the server, with 5 repetitions per level as planned.
+- **catalog with the cache off is bound by its 4 connections**, not by CPU: catalog used 0.9 of a
+  CPU and Postgres 0.6 at the knee. A list page holds a connection for 20–40 ms, so the 10 % list
+  share alone keeps more than half the pool busy at 800/s.
+- **A freshly seeded `products` table is slow.** Right after the seed, catalog at 800/s had p99 969 ms
+  and 541 dropped, against p99 7 ms on the same table later; autovacuum reached the table about a
+  minute after the seed. `make seed` and `make reset` leave the table in that state, so a measured run
+  needs a warm-up longer than that, or a `VACUUM ANALYZE products` after seeding (not added here).
+- **Leftover work distorts the next run.** billing-worker went on rendering a backlog of 1,176
+  invoices at 1.8 CPUs after an order run, and a catalog ramp in that time saturated early. Wait
+  for pending orders and invoices to reach zero before a run.
+- **billing-worker saturates first under `kafka`.** With concurrency 2 it renders 36–44 invoices/s,
+  so from about 45 orders/s the invoice queue grows and billing-worker takes 2 CPUs of the shared
+  cores for as long as it drains. Above that rate, every `kafka` run has billing-worker at full load
+  in the background; E3 already says to stop it or report it.
+- **The cache works with this distribution**: the product hit ratio was 62 % in the first 50 s after
+  a flush, 71–75 % afterwards.
+- Under `kafka`, the time to the final status at low load is 170–250 ms p50, about 150 ms of it three
+  outbox polls (TASK-12); under `http` it is 17 ms.
+
+### Levels
+
+Three or four per experiment, below, near and above the knee of the entry it is measured on. Each
+is the `RATE` of a run; `NO_STOCK_SHARE=0.1` and `READ_SHARE=0.9` in every run.
+
+| Experiment | Script | Levels (requests/s) | From |
+|---|---|---|---|
+| E1 | `catalog.js` | 400, 800, 1,200, 1,600 | cache-off knee 800–1,200 at `w1` |
+| E1 | `mixed.js` | 200, 300, 400, 500 | knee 400–500 at `w1` |
+| E2 | `catalog.js` | 400, 800, 1,200, 1,600 | the same as E1, so cache off and on meet the same load; cache on saturates from 1,000–2,000 |
+| E3 | `orders.js` | 50, 150, 200, 250 | `http` knee 150–200, `kafka` saga knee ≈200 |
+| E4 | `orders.js` | 50, 100, 200, 300 | the cap of about partitions / 13 ms (TASK-17): 75/s at 1 partition, 225/s at 3 |
+| E5 | `orders.js` | 20, 40, 60, 80 | invoice knee 40–50 at concurrency 2 |
+
+Limits of these levels:
+
+- Only the entries in the table above were ramped. `w2` and `w4` (E1), `e4-*` and `e5-c1`, `e5-c4`
+  were not. At `w4` catalog may not saturate even at 1,600/s, and `e4-p6-r3` may not at 300/s, so
+  their curves may lack the "above" point; ramp them on the server first.
+- E4's levels come from the measured cap per partition and the `e2-ttl-60` saga knee, not from a
+  ramp of the E4 entries.

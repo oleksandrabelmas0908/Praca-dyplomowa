@@ -15,6 +15,7 @@ services:
       redis-broker:
         condition: service_healthy
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5555/healthcheck')"]
@@ -39,6 +40,7 @@ services:
     networks:
       - shop
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 1g
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9090/-/ready"]
@@ -58,6 +60,7 @@ services:
     networks:
       - shop
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 1g
     healthcheck:
       test: ["CMD", "/busybox", "wget", "-q", "-O", "/dev/null", "http://localhost:3100/ready"]
@@ -84,6 +87,7 @@ services:
     networks:
       - shop
     cpus: 0.5
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 256m
     # The image has bash but no HTTP client
     healthcheck:
@@ -116,6 +120,7 @@ services:
     networks:
       - shop
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8080/healthz"]
@@ -140,6 +145,7 @@ services:
     networks:
       - shop
     cpus: 1.0
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 512m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:3000/api/health"]
@@ -161,6 +167,7 @@ services:
     networks:
       - shop
     cpus: 0.5
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 256m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9187/"]
@@ -179,6 +186,7 @@ services:
     networks:
       - shop
     cpus: 0.5
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 256m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9121/health"]
@@ -199,6 +207,7 @@ services:
       kafka:
         condition: service_healthy
     cpus: 0.5
+    cpuset: "${SUT_CPUSET}"
     mem_limit: 256m
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9308/healthz"]

@@ -53,6 +53,7 @@ QUERIES: list[tuple[str, str, str | None]] = [
     ("queue_wait_seconds", histogram_mean("celery_task_queue_wait_seconds", ""), None),
     ("cache_hit_ratio", hit_ratio(), "cache"),
     ("outbox_lag_seconds", histogram_mean("outbox_lag_seconds", "service"), "service"),
+    ("event_loop_lag_seconds", histogram_mean("event_loop_lag_seconds", "service"), "service"),
 ]
 
 

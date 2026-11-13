@@ -33,8 +33,14 @@ ORDERS ?= 20
 LINES ?= 3
 # One entry of bench/matrix.yaml for make smoke, all of them when empty
 ENTRY ?=
+# make bench-*: one cell, <entry>-<rate> or a whole <entry>, all cells when empty; RERUN=1 runs
+# again what results/runs.csv already has
+CELL ?=
+RERUN ?=
+EXPERIMENT = python3 -m bench.experiments.$(1).run $(if $(CELL),--cell $(CELL)) $(if $(RERUN),--rerun)
 
-.PHONY: up down obs seed reset reset-topics smoke health lint test test-invoices
+.PHONY: up down obs seed reset reset-topics smoke health lint test test-invoices \
+	bench-e1 bench-e2 bench-e3 bench-e4a bench-e4b bench-e4c bench-e5 bench-e6
 
 # OBS=false leaves out infra/docker-compose.obs.yml and removes its containers if they are running.
 # Services start last, so the schema and the topics already exist when their consumers start.
@@ -85,6 +91,25 @@ reset: reset-topics seed
 # while it runs and restores it, and leaves the stack down, volumes included
 smoke:
 	python3 bench/smoke.py $(ENTRY)
+
+# Every run of one experiment in bench/experiments/<name>, each from empty volumes: hours. Skips
+# the runs results/runs.csv already has, so a stopped one resumes. Leaves the stack down
+bench-e1:
+	$(call EXPERIMENT,e1_async)
+bench-e2:
+	$(call EXPERIMENT,e2_cache)
+bench-e3:
+	$(call EXPERIMENT,e3_transport)
+bench-e4a:
+	$(call EXPERIMENT,e4a_resilience)
+bench-e4b:
+	$(call EXPERIMENT,e4b_consumers)
+bench-e4c:
+	$(call EXPERIMENT,e4c_workers)
+bench-e5:
+	$(call EXPERIMENT,e5_event_loop)
+bench-e6:
+	$(call EXPERIMENT,e6_profiling)
 
 health:
 	@curl -fsS localhost:$(CATALOG_PORT)/health && echo

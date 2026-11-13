@@ -11,7 +11,7 @@ from catalog.routes import async_routes, sync_routes
 from shared.db import database_ready
 from shared.db import lifespan as db_lifespan
 from shared.logging import setup_logging
-from shared.metrics import CONTENT_TYPE, generate_metrics
+from shared.metrics import CONTENT_TYPE, event_loop_lag, generate_metrics
 from shared.middleware import CorrelationId
 from shared.settings import settings
 
@@ -23,7 +23,7 @@ logger = structlog.get_logger()
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Per worker process: each one has its own event loop and so its own threadpool
     to_thread.current_default_thread_limiter().total_tokens = settings.threadpool_size
-    async with db_lifespan(app):
+    async with db_lifespan(app), event_loop_lag():
         # None when CACHE_ENABLED=false, so no Redis connection is ever made
         app.state.cache = await cache.connect() if settings.cache_enabled else None
         yield

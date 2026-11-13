@@ -1,0 +1,26 @@
+# E2 cache: off, TTL 10 s, TTL 60 s, at the same loads
+# A cell is an entry here at one of its rates: <name>-<rate>, run repetitions times. Every entry
+# sets every flag, nothing is inherited from .env. Rates are the k6 RATE in requests per second,
+# from the ramp test (docs/PLAN.md, TASK-37). WARMUP and DURATION in seconds.
+
+cells:
+  - name: off
+    scenario: catalog.js
+    rates: [400, 800, 1200, 1600]
+    repetitions: 5
+    params: {WARMUP: 60, DURATION: 180}
+    flags: {DB_DRIVER: async, UVICORN_WORKERS: 1, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
+
+  - name: ttl-10
+    scenario: catalog.js
+    rates: [400, 800, 1200, 1600]
+    repetitions: 5
+    params: {WARMUP: 60, DURATION: 180}
+    flags: {DB_DRIVER: async, UVICORN_WORKERS: 1, CACHE_ENABLED: true, CACHE_TTL_SECONDS: 10, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
+
+  - name: ttl-60
+    scenario: catalog.js
+    rates: [400, 800, 1200, 1600]
+    repetitions: 5
+    params: {WARMUP: 60, DURATION: 180}
+    flags: {DB_DRIVER: async, UVICORN_WORKERS: 1, CACHE_ENABLED: true, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}

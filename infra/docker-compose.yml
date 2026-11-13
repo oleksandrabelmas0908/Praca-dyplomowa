@@ -127,6 +127,8 @@ services:
       dockerfile: infra/Dockerfile
       args:
         SERVICE: catalog
+    cap_add:
+      - SYS_PTRACE
     ports:
       - "${CATALOG_PORT}:8000"
     environment:
@@ -173,6 +175,8 @@ services:
       dockerfile: infra/Dockerfile
       args:
         SERVICE: orders
+    cap_add:
+      - SYS_PTRACE
     ports:
       - "${ORDERS_PORT}:8000"
     environment:
@@ -342,14 +346,13 @@ services:
       start_period: 30s
       start_interval: 1s
 
-  # Same image as billing, running the Celery worker instead of Uvicorn.
-  # More workers: docker compose up --scale billing-worker=N
   billing-worker:
     build:
       context: .
       dockerfile: infra/Dockerfile
       args:
         SERVICE: billing
+    scale: ${BILLING_WORKER_REPLICAS}
     command: ["celery", "-A", "billing.tasks", "--quiet", "worker"]
     expose:
       - "9000"

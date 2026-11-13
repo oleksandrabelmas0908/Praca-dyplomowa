@@ -301,7 +301,8 @@ def check_partitions(flags: dict[str, str]) -> str | None:
 
 def check_replicas(flags: dict[str, str], service: str) -> str | None:
     count = len(containers(service))
-    return None if count == int(flags[f"{service.upper()}_REPLICAS"]) else f"{count} containers"
+    flag = f"{service.upper().replace('-', '_')}_REPLICAS"
+    return None if count == int(flags[flag]) else f"{count} containers"
 
 
 def check_celery_concurrency(flags: dict[str, str]) -> str | None:
@@ -326,6 +327,7 @@ def check_flags(flags: dict[str, str]) -> None:
         ("KAFKA_PARTITIONS", check_partitions(flags)),
         ("INVENTORY_REPLICAS", check_replicas(flags, "inventory")),
         ("PAYMENTS_REPLICAS", check_replicas(flags, "payments")),
+        ("BILLING_WORKER_REPLICAS", check_replicas(flags, "billing-worker")),
         ("CELERY_CONCURRENCY", check_celery_concurrency(flags)),
     ]
     wrong = [f"{flag}={flags[flag]} but {observed}" for flag, observed in mismatches if observed]
@@ -398,20 +400,24 @@ def run(
     flags: dict[str, object],
     scenario: str,
     params: dict[str, float],
-    results_dir: Path,
+    raw_dir: Path,
+    logs_dir: Path,
     during: Callable[[], None] | None = None,
+    max_failed_share: float = MAX_FAILED_SHARE,
 ) -> dict[str, object]:
     """One run of scenario (a file in bench/scenarios) against the configuration flags.
 
     params are the scenario's k6 parameters: WARMUP is the length of the warm-up run, DURATION of
-    the measured run. Writes <name>.warmup.json and <name>.k6.json to results_dir, and <name>.log
-    on a fault or an invalid run. Returns the parameters, the k6 results and the Prometheus
-    results in one flat record. A run with more than MAX_FAILED_SHARE of its requests failed or
-    dropped is returned with valid False; any other fault raises Failed after the logs are written.
+    the measured run. Writes <name>.warmup.json and <name>.k6.json to raw_dir, and <name>.log to
+    logs_dir on a fault or an invalid run. Returns the parameters, the k6 results and the
+    Prometheus results in one flat record. A run with more than max_failed_share of its requests
+    failed or dropped is returned with valid False; any other fault raises Failed after the logs
+    are written. E4a raises max_failed_share, because failures are what it measures.
     """
     flags = {key: env_value(value) for key, value in flags.items()}
-    results_dir.mkdir(parents=True, exist_ok=True)
-    log = results_dir / f"{name}.log"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    log = logs_dir / f"{name}.log"
     original_env = ENV_FILE.read_text()
     try:
         write_env(original_env, flags)
@@ -423,8 +429,8 @@ def run(
 
         if params["WARMUP"] > 0:
             warmup = {**params, "WARMUP": 0, "DURATION": params["WARMUP"]}
-            k6(scenario, warmup, results_dir / f"{name}.warmup.json")
-        summary = results_dir / f"{name}.k6.json"
+            k6(scenario, warmup, raw_dir / f"{name}.warmup.json")
+        summary = raw_dir / f"{name}.k6.json"
         measure(scenario, {**params, "WARMUP": 0}, summary, during)
 
         k6_results = collect.k6_summary(summary)
@@ -450,10 +456,10 @@ def run(
         attempted = int(k6_results["k6_count"]) + dropped  # type: ignore[call-overload]
         failed_share = (errors + dropped) / attempted if attempted else 1.0
         record["failed_share"] = failed_share
-        if failed_share > MAX_FAILED_SHARE:
+        if failed_share > max_failed_share:
             record["valid"] = False
             record["invalid_reason"] = (
-                f"{failed_share:.1%} of requests failed or dropped, above {MAX_FAILED_SHARE:.0%}"
+                f"{failed_share:.1%} of requests failed or dropped, above {max_failed_share:.0%}"
             )
             capture_logs(log, f"invalid: {record['invalid_reason']}")
         return record

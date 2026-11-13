@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import re
 import subprocess
 import threading
@@ -116,8 +117,7 @@ def sh(args: list[str], timeout: float = COMMAND_TIMEOUT_SECONDS) -> str:
         result = subprocess.run(
             args,
             check=False,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
             timeout=timeout,
             env=CHILD_ENV,
@@ -154,6 +154,49 @@ def container(service: str) -> str:
     if not found:
         raise Failed(f"no running {service} container")
     return found[0]
+
+
+def psql(sql: str) -> str:
+    env = read_env()
+    return sh(
+        [*APP, "exec", "-T", "postgres", "psql", "-U", env["POSTGRES_USER"],
+         "-d", env["POSTGRES_DB"], "-At", "-c", sql]
+    ).strip()  # fmt: skip
+
+
+# .env keys that are not part of a configuration: credentials, ports, logging, addresses
+NOT_CONSTANTS = {"LOG_LEVEL", "ENV", "OBS", "POSTGRES_DB", "KAFKA_BOOTSTRAP_SERVERS"}
+
+
+# Everything else in .env and every container's limits as Compose resolved them, recorded with
+# each run because .env and the Compose files may change between the run and its analysis
+def configuration(flags: dict[str, str]) -> dict[str, object]:
+    record: dict[str, object] = {
+        f"const_{key}": value
+        for key, value in sorted(read_env().items())
+        if key not in flags
+        and key not in NOT_CONSTANTS
+        and not any(word in key for word in ("PASSWORD", "USER", "PORT"))
+    }
+    config = json.loads(sh([*ALL, "--profile", "k6", "config", "--format", "json"]))
+    for name, service in sorted(config["services"].items()):
+        if "cpus" in service:
+            record[f"limit_{name}_cpus"] = service["cpus"]
+        if "mem_limit" in service:
+            record[f"limit_{name}_memory_mib"] = int(service["mem_limit"]) // 2**20
+    return record
+
+
+# Where the run took place, for the configuration section of a report
+def environment() -> dict[str, object]:
+    info = json.loads(sh(["docker", "info", "--format", "{{json .}}"]))
+    return {
+        "env_host": platform.platform(),
+        "env_docker_version": info["ServerVersion"],
+        "env_docker_os": info["OperatingSystem"],
+        "env_docker_cpus": info["NCPU"],
+        "env_docker_memory_gib": round(info["MemTotal"] / 2**30, 1),
+    }
 
 
 def wait_healthy() -> None:
@@ -345,6 +388,7 @@ def k6(scenario: str, params: dict[str, float], output: Path) -> None:
         try:
             result = subprocess.run(
                 args,
+                check=False,
                 stdout=stdout,
                 stderr=subprocess.PIPE,
                 text=True,
@@ -409,10 +453,12 @@ def run(
 
     params are the scenario's k6 parameters: WARMUP is the length of the warm-up run, DURATION of
     the measured run. Writes <name>.warmup.json and <name>.k6.json to raw_dir, and <name>.log to
-    logs_dir on a fault or an invalid run. Returns the parameters, the k6 results and the
-    Prometheus results in one flat record. A run with more than max_failed_share of its requests
-    failed or dropped is returned with valid False; any other fault raises Failed after the logs
-    are written. E4a raises max_failed_share, because failures are what it measures.
+    logs_dir on a fault or an invalid run. Returns the parameters, the k6 results, the
+    Prometheus results and, for scenarios with orders, the orders of the measured window from
+    the database once they have reached a final status, in one flat record. A run with more
+    than max_failed_share of its requests failed or dropped is returned with valid False; any
+    other fault raises Failed after the logs are written. E4a raises max_failed_share, because
+    failures are what it measures.
     """
     flags = {key: env_value(value) for key, value in flags.items()}
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -425,6 +471,7 @@ def run(
         sh(["make", "up", "OBS=true"], timeout=UP_TIMEOUT_SECONDS)
         wait_healthy()
         sh(["make", "seed"], timeout=UP_TIMEOUT_SECONDS)
+        stock_seeded = int(psql("SELECT sum(stock_quantity + stock_reserved) FROM products"))
         check_flags(flags)
 
         if params["WARMUP"] > 0:
@@ -448,7 +495,13 @@ def run(
             "invalid_reason": "",
             **k6_results,
             **collect.prometheus_window(prometheus, start, end),
+            **configuration(flags),
+            **environment(),
         }
+        # Only scenarios that send orders; billing makes invoices only under kafka
+        if "k6_order_count" in k6_results:
+            invoices = flags["TRANSPORT"] == "kafka"
+            record.update(collect.orders_window(psql, start, end, stock_seeded, invoices))
         # A dropped request was never sent because every VU was stuck, as when a container is
         # down: the system did not serve it either
         errors = int(k6_results["k6_errors"])  # type: ignore[call-overload]

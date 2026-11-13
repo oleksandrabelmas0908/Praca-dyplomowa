@@ -28,6 +28,8 @@ dev = [
     "mypy==2.3.1",
     # bench/ scripts read bench/matrix.yaml on the host
     "pyyaml==6.0.3",
+    # bench/experiments/*/analyze.py on the host, whose Python is 3.9: the last line for it
+    "matplotlib==3.9.4",
 ]
 
 [build-system]

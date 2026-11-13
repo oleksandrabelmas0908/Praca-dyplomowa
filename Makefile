@@ -38,9 +38,12 @@ ENTRY ?=
 CELL ?=
 RERUN ?=
 EXPERIMENT = python3 -m bench.experiments.$(1).run $(if $(CELL),--cell $(CELL)) $(if $(RERUN),--rerun)
+ANALYSIS = python3 -m bench.experiments.$(1).analyze
 
 .PHONY: up down obs seed reset reset-topics smoke health lint test test-invoices \
-	bench-e1 bench-e2 bench-e3 bench-e4a bench-e4b bench-e4c bench-e5 bench-e6
+	bench-e1 bench-e2 bench-e3 bench-e4a bench-e4b bench-e4c bench-e5 bench-e6 \
+	analyze-e1 analyze-e2 analyze-e3 analyze-e4a analyze-e4b analyze-e4c analyze-e5 analyze-e6 \
+	report-e1 report-e2 report-e3 report-e4a report-e4b report-e4c report-e5 report-e6
 
 # OBS=false leaves out infra/docker-compose.obs.yml and removes its containers if they are running.
 # Services start last, so the schema and the topics already exist when their consumers start.
@@ -110,6 +113,51 @@ bench-e5:
 	$(call EXPERIMENT,e5_event_loop)
 bench-e6:
 	$(call EXPERIMENT,e6_profiling)
+
+# Charts and tables into thesis/figures and thesis/tables, the report into the experiment's
+# results/report.md, all from its results/runs.csv. The same CSV gives the same files
+analyze-e1:
+	$(call ANALYSIS,e1_async)
+analyze-e2:
+	$(call ANALYSIS,e2_cache)
+analyze-e3:
+	$(call ANALYSIS,e3_transport)
+analyze-e4a:
+	$(call ANALYSIS,e4a_resilience)
+analyze-e4b:
+	$(call ANALYSIS,e4b_consumers)
+analyze-e4c:
+	$(call ANALYSIS,e4c_workers)
+analyze-e5:
+	$(call ANALYSIS,e5_event_loop)
+analyze-e6:
+	$(call ANALYSIS,e6_profiling)
+
+# The runs, then the analysis, also when some runs failed: the report warns about them
+report-e1:
+	-$(call EXPERIMENT,e1_async)
+	$(call ANALYSIS,e1_async)
+report-e2:
+	-$(call EXPERIMENT,e2_cache)
+	$(call ANALYSIS,e2_cache)
+report-e3:
+	-$(call EXPERIMENT,e3_transport)
+	$(call ANALYSIS,e3_transport)
+report-e4a:
+	-$(call EXPERIMENT,e4a_resilience)
+	$(call ANALYSIS,e4a_resilience)
+report-e4b:
+	-$(call EXPERIMENT,e4b_consumers)
+	$(call ANALYSIS,e4b_consumers)
+report-e4c:
+	-$(call EXPERIMENT,e4c_workers)
+	$(call ANALYSIS,e4c_workers)
+report-e5:
+	-$(call EXPERIMENT,e5_event_loop)
+	$(call ANALYSIS,e5_event_loop)
+report-e6:
+	-$(call EXPERIMENT,e6_profiling)
+	$(call ANALYSIS,e6_profiling)
 
 health:
 	@curl -fsS localhost:$(CATALOG_PORT)/health && echo

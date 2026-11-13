@@ -168,7 +168,8 @@ def main(
         spent.append(time.monotonic() - started)
         row.update(run.extra)
         row["duration_seconds"] = round(spent[-1])
-        row["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        # timezone.utc rather than datetime.UTC, which needs Python 3.11; the host has 3.9
+        row["finished_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")  # noqa: UP017
         rows[run.name] = row
         write_rows(csv_path, rows)
         counts[status] += 1

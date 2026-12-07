@@ -135,4 +135,5 @@ def main() -> None:
     sys.exit(1 if any(result == "FAIL" for _, result, _, _ in results) else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

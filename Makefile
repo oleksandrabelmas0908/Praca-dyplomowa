@@ -26,11 +26,6 @@ define CREATE_TOPICS
 	done
 endef
 
-# Defaults for make test, override with e.g. make test REQUESTS=200 LIMIT=50
-REQUESTS ?= 100
-LIMIT ?= 1000
-ORDERS ?= 20
-LINES ?= 3
 # One configuration for make smoke, named as in its summary table, all of them when empty
 ENTRY ?=
 # make bench-*: one cell, <entry>-<rate> or a whole <entry>, all cells when empty; RERUN=1 runs
@@ -40,7 +35,7 @@ RERUN ?=
 EXPERIMENT = python3 -m bench.experiments.$(1).run $(if $(CELL),--cell $(CELL)) $(if $(RERUN),--rerun)
 ANALYSIS = python3 -m bench.experiments.$(1).analyze
 
-.PHONY: up down obs seed reset reset-topics smoke health lint test test-invoices \
+.PHONY: up down obs seed reset reset-topics smoke health lint \
 	bench-e1 bench-e2 bench-e3 bench-e4a bench-e4b bench-e4c bench-e5 bench-e6 \
 	analyze-e1 analyze-e2 analyze-e3 analyze-e4a analyze-e4b analyze-e4c analyze-e5 analyze-e6 \
 	report-e1 report-e2 report-e3 report-e4a report-e4b report-e4c report-e5 report-e6
@@ -90,7 +85,7 @@ reset-topics:
 reset: reset-topics seed
 	$(COMPOSE) exec -T postgres psql -U $(POSTGRES_USER) -d $(POSTGRES_DB) -c "TRUNCATE reservations"
 
-# Boots every configuration in bench/matrix.yaml in turn and runs orders through it. Rewrites .env
+# Boots every distinct configuration in bench/experiments/*/matrix.yaml in turn and runs orders through it. Rewrites .env
 # while it runs and restores it, and leaves the stack down, volumes included
 smoke:
 	python3 -m bench.smoke $(ENTRY)
@@ -170,12 +165,3 @@ health:
 		curl -fsS localhost:$$port/health && echo && curl -sS localhost:$$port/ready && echo
 	@curl -fsS localhost:$(BILLING_PORT)/health && echo
 	@curl -sS localhost:$(BILLING_PORT)/ready && echo
-
-# REQUESTS parallel requests to GET /catalog/products?limit=LIMIT, with server and client times
-test:
-	python3 bench/parallel_products.py --requests $(REQUESTS) --limit $(LIMIT)
-
-# ORDERS parallel orders of LINES lines to POST /orders, timed until billing-worker has generated
-# every invoice. Uses up one unit of stock per line, make seed restores it
-test-invoices:
-	python3 bench/parallel_invoices.py --orders $(ORDERS) --lines $(LINES)

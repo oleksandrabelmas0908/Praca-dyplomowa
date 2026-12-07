@@ -685,7 +685,7 @@ SESSION_GAP = timedelta(minutes=30)
 
 def sessions_table(exp: Experiment) -> list[str]:
     """One row per session: runs in a row without a gap, with the code version and the CPU that
-    host processes outside Docker used at the end of each measured window."""
+    host processes outside Docker used in each measured window (at its end on macOS)."""
     rows = sorted(
         (datetime.fromisoformat(row["finished_at"]), row)
         for row in exp.rows

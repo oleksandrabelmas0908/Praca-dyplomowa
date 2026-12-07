@@ -207,23 +207,56 @@ def environment() -> dict[str, object]:
 
 SYSTEM_CODE = ["catalog", "orders", "inventory", "payments", "billing", "shared", "infra",
                "migrations", "pyproject.toml", ".env.example"]  # fmt: skip
-# Docker Desktop's own processes and its VM, which run the containers
-DOCKER_PROCESSES = ("docker", "virtualization", "vpnkit")
+# What runs the containers rather than competing with them: Docker Desktop's processes and its VM
+# on macOS; on Linux the Docker and containerd daemons, and the containers' processes by cgroup
+DOCKER_PROCESSES = ("docker", "containerd", "virtualization", "vpnkit")
 
 
-# Host processes outside Docker, sampled as the measured run ends: they share the host's CPUs with
-# the containers. On macOS ps's %CPU decays over about a minute, so it covers the end of the window
-def host_load() -> dict[str, object]:
+# Linux only: CPU seconds so far of every process outside Docker, by PID, with its name
+def other_cpu_seconds() -> dict[int, tuple[str, float]]:
+    ticks = os.sysconf("SC_CLK_TCK")
+    found = {}
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdigit():
+            continue
+        try:
+            # Kernel threads have no command line
+            if not (proc / "cmdline").read_bytes():
+                continue
+            cgroup = (proc / "cgroup").read_text()
+            stat = (proc / "stat").read_text()
+        except OSError:
+            continue  # exited meanwhile
+        name = stat[stat.index("(") + 1 : stat.rindex(")")]
+        if any(word in cgroup or word in name.lower() for word in DOCKER_PROCESSES):
+            continue
+        # utime and stime, fields 14 and 15 of /proc/<pid>/stat, counted from the state, field 3
+        fields = stat[stat.rindex(")") + 2 :].split()
+        found[int(proc.name)] = (name, (int(fields[11]) + int(fields[12])) / ticks)
+    return found
+
+
+# Host processes outside Docker share the host's CPUs with the containers. On macOS: ps's %CPU as
+# the measured run ends, which decays over about a minute, so it covers the end of the window. On
+# Linux ps's %CPU is the average over a process's whole life, so before is other_cpu_seconds() from
+# the start of the window and the result is the CPU each process used during it; a process that
+# exits during the window is missed
+def host_load(before: dict[int, tuple[str, float]] | None, seconds: float) -> dict[str, object]:
     others = []
-    for line in sh(["ps", "-A", "-o", "%cpu=,comm="]).splitlines():
-        cpu, _, path = line.strip().partition(" ")
-        if not any(word in path.lower() for word in DOCKER_PROCESSES):
-            others.append((float(cpu.replace(",", ".")), Path(path.strip()).name))
+    if before is None:
+        for line in sh(["ps", "-A", "-o", "%cpu=,comm="]).splitlines():
+            cpu, _, path = line.strip().partition(" ")
+            if not any(word in path.lower() for word in DOCKER_PROCESSES):
+                others.append((float(cpu.replace(",", ".")), Path(path.strip()).name))
+    else:
+        for pid, (name, cpu_seconds) in other_cpu_seconds().items():
+            used = cpu_seconds - before.get(pid, (name, 0.0))[1]
+            others.append((max(0.0, 100 * used / seconds), name))
     others.sort(reverse=True)
     return {
         "env_host_load_1m": round(os.getloadavg()[0], 2),
         "env_host_other_cpu": round(sum(cpu for cpu, _ in others) / 100, 2),
-        "env_host_top_other": " ".join(f"{name}:{cpu:g}%" for cpu, name in others[:3]),
+        "env_host_top_other": " ".join(f"{name}:{cpu:.1f}%" for cpu, name in others[:3]),
     }
 
 
@@ -522,8 +555,10 @@ def run(
             warmup = {**params, "WARMUP": 0, "DURATION": params["WARMUP"]}
             k6(scenario, warmup, raw_dir / f"{name}.warmup.json")
         summary = raw_dir / f"{name}.k6.json"
+        before = other_cpu_seconds() if platform.system() == "Linux" else None
+        measure_started = time.monotonic()
         measure(scenario, {**params, "WARMUP": 0}, summary, during)
-        host = host_load()
+        host = host_load(before, time.monotonic() - measure_started)
 
         k6_results = collect.k6_summary(summary)
         # Python 3.9 on the host does not read the Z suffix

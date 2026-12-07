@@ -31,7 +31,7 @@ REQUESTS ?= 100
 LIMIT ?= 1000
 ORDERS ?= 20
 LINES ?= 3
-# One entry of bench/matrix.yaml for make smoke, all of them when empty
+# One configuration for make smoke, named as in its summary table, all of them when empty
 ENTRY ?=
 # make bench-*: one cell, <entry>-<rate> or a whole <entry>, all cells when empty; RERUN=1 runs
 # again what results/runs.csv already has
@@ -93,7 +93,7 @@ reset: reset-topics seed
 # Boots every configuration in bench/matrix.yaml in turn and runs orders through it. Rewrites .env
 # while it runs and restores it, and leaves the stack down, volumes included
 smoke:
-	python3 bench/smoke.py $(ENTRY)
+	python3 -m bench.smoke $(ENTRY)
 
 # Every run of one experiment in bench/experiments/<name>, each from empty volumes: hours. Skips
 # the runs results/runs.csv already has, so a stopped one resumes. Leaves the stack down

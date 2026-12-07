@@ -18,6 +18,7 @@ import re
 import statistics
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import matplotlib
@@ -660,7 +661,14 @@ def configuration_section(exp: Experiment) -> list[str]:
     else:
         lines.append("Brak danych w runs.csv: przebiegi wykonane przed zapisem tych kolumn.")
     lines += ["", "### Środowisko", ""]
-    lines += key_value_table(exp.common("env_"), "Parametr", "Wartość")
+    environment = {
+        key: value
+        for key, value in exp.common("env_").items()
+        if not key.startswith(("host_", "code_"))
+    }
+    lines += key_value_table(environment, "Parametr", "Wartość")
+    lines += ["", "### Sesje pomiarowe", ""]
+    lines += sessions_table(exp)
     lines += [
         "",
         (
@@ -668,6 +676,59 @@ def configuration_section(exp: Experiment) -> list[str]:
             "podręcznej, parametry outboxa) są opisane w `docs/PLAN.md`, sekcja *Constants*."
         ),
     ]
+    return lines
+
+
+# Runs further apart than this belong to different sessions
+SESSION_GAP = timedelta(minutes=30)
+
+
+def sessions_table(exp: Experiment) -> list[str]:
+    """One row per session: runs in a row without a gap, with the code version and the CPU that
+    host processes outside Docker used at the end of each measured window."""
+    rows = sorted(
+        (datetime.fromisoformat(row["finished_at"]), row)
+        for row in exp.rows
+        if row.get("finished_at")
+    )
+    sessions: list[list[tuple[datetime, dict[str, str]]]] = []
+    for finished, row in rows:
+        if sessions and finished - sessions[-1][-1][0] <= SESSION_GAP:
+            sessions[-1].append((finished, row))
+        else:
+            sessions.append([(finished, row)])
+    if not sessions:
+        return ["Brak przebiegów."]
+    lines = [
+        (
+            "| Początek (UTC) | Koniec (UTC) | Przebiegi | Wersja kodu | "
+            "CPU innych procesów hosta, mediana / maks. [rdzenie] |"
+        ),
+        "|---|---|---:|---|---|",
+    ]
+    for session in sessions:
+        first, last = session[0], session[-1]
+        started = first[0] - timedelta(seconds=float(first[1].get("duration_seconds") or 0))
+        versions = sorted(
+            {
+                row.get("env_code_version", "")
+                + (" (zmieniony)" if row.get("env_code_changed") else "")
+                for _, row in session
+            }
+            - {""}
+        )
+        other = [
+            float(row["env_host_other_cpu"]) for _, row in session if row.get("env_host_other_cpu")
+        ]
+        load = (
+            f"{number(statistics.median(other), 2)} / {number(max(other), 2)}"
+            if other
+            else "brak danych"
+        )
+        lines.append(
+            f"| {started:%Y-%m-%d %H:%M} | {last[0]:%Y-%m-%d %H:%M} | {len(session)} | "
+            f"{', '.join(versions) or 'brak danych'} | {load} |"
+        )
     return lines
 
 
@@ -702,6 +763,9 @@ def write(
     notes: list[str] | None = None,
 ) -> None:
     """results/report.md, always in the same six sections, then the files for the thesis."""
+    # Written by hand after the results are examined: expectations against results, causes
+    discussion_path = exp.directory / "results" / "discussion.md"
+    discussion = discussion_path.read_text().strip() if discussion_path.exists() else ""
     files = [f"- `\\input{{figures/{figure.stem}}}`" for figure in exp.figures]
     files += [f"- `\\input{{tables/{result.stem}}}`" for result in exp.tables]
     parts = [
@@ -727,6 +791,7 @@ def write(
         "",
         *(f"- {text}" for text in conclusions),
         "",
+        *([discussion, ""] if discussion else []),
         "## Ograniczenia",
         "",
         *(f"- {text}" for text in limitations),

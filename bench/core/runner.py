@@ -196,6 +196,34 @@ def environment() -> dict[str, object]:
         "env_docker_os": info["OperatingSystem"],
         "env_docker_cpus": info["NCPU"],
         "env_docker_memory_gib": round(info["MemTotal"] / 2**30, 1),
+        "env_code_version": sh(["git", "rev-parse", "--short", "HEAD"]).strip(),
+        # Files of the measured system that differ from that commit, empty when none do
+        "env_code_changed": " ".join(
+            line[3:]
+            for line in sh(["git", "status", "--porcelain", "--", *SYSTEM_CODE]).splitlines()
+        ),
+    }
+
+
+SYSTEM_CODE = ["catalog", "orders", "inventory", "payments", "billing", "shared", "infra",
+               "migrations", "pyproject.toml", ".env.example"]  # fmt: skip
+# Docker Desktop's own processes and its VM, which run the containers
+DOCKER_PROCESSES = ("docker", "virtualization", "vpnkit")
+
+
+# Host processes outside Docker, sampled as the measured run ends: they share the host's CPUs with
+# the containers. On macOS ps's %CPU decays over about a minute, so it covers the end of the window
+def host_load() -> dict[str, object]:
+    others = []
+    for line in sh(["ps", "-A", "-o", "%cpu=,comm="]).splitlines():
+        cpu, _, path = line.strip().partition(" ")
+        if not any(word in path.lower() for word in DOCKER_PROCESSES):
+            others.append((float(cpu.replace(",", ".")), Path(path.strip()).name))
+    others.sort(reverse=True)
+    return {
+        "env_host_load_1m": round(os.getloadavg()[0], 2),
+        "env_host_other_cpu": round(sum(cpu for cpu, _ in others) / 100, 2),
+        "env_host_top_other": " ".join(f"{name}:{cpu:g}%" for cpu, name in others[:3]),
     }
 
 
@@ -431,6 +459,22 @@ def measure(
             raise Failed(f"during function failed: {errors[0]!r}") from errors[0]
 
 
+# Every order k6 got a 2xx for, warm-up included, must be a row: the database starts empty and
+# nothing else places orders. A failed request can leave a row too (under http the order is written
+# before the chain fails), so with failures a missing row can be hidden by such a row
+def lost_orders(warmup: Path, k6_results: dict[str, object]) -> dict[str, object]:
+    accepted = int(k6_results["k6_order_count"]) - int(k6_results["k6_order_errors"])  # type: ignore[call-overload]
+    if warmup.exists():
+        order = json.loads(warmup.read_text())["endpoints"]["order"]
+        accepted += int(order["count"]) - int(order["errors"])
+    rows = int(psql("SELECT count(*) FROM orders"))
+    return {
+        "orders_accepted": accepted,
+        "orders_in_db": rows,
+        "orders_lost": max(0, accepted - rows),
+    }
+
+
 def capture_logs(path: Path, reason: str) -> None:
     try:
         logs = sh([*ALL, "logs", "--no-color", "--timestamps"], timeout=300)
@@ -479,6 +523,7 @@ def run(
             k6(scenario, warmup, raw_dir / f"{name}.warmup.json")
         summary = raw_dir / f"{name}.k6.json"
         measure(scenario, {**params, "WARMUP": 0}, summary, during)
+        host = host_load()
 
         k6_results = collect.k6_summary(summary)
         # Python 3.9 on the host does not read the Z suffix
@@ -497,11 +542,13 @@ def run(
             **collect.prometheus_window(prometheus, start, end),
             **configuration(flags),
             **environment(),
+            **host,
         }
         # Only scenarios that send orders; billing makes invoices only under kafka
         if "k6_order_count" in k6_results:
             invoices = flags["TRANSPORT"] == "kafka"
             record.update(collect.orders_window(psql, start, end, stock_seeded, invoices))
+            record.update(lost_orders(raw_dir / f"{name}.warmup.json", k6_results))
         # A dropped request was never sent because every VU was stuck, as when a container is
         # down: the system did not serve it either
         errors = int(k6_results["k6_errors"])  # type: ignore[call-overload]

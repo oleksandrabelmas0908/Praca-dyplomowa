@@ -4,4 +4,6 @@ CLAUDE.md
 __pycache__/
 *.pyc
 bench/results/
-thesis/
+thesis/*
+!thesis/figures/
+!thesis/tables/

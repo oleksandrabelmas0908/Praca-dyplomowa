@@ -1,0 +1,56 @@
+{
+  "scenario": "catalog",
+  "params": {
+    "RATE": 800,
+    "WARMUP": 0,
+    "DURATION": 180
+  },
+  "started_at": "2026-11-13T14:39:34.787Z",
+  "total_seconds": 180,
+  "dropped_iterations": 0,
+  "count": 144001,
+  "rate_per_second": 800.01,
+  "error_rate": 0,
+  "errors": 0,
+  "latency_ms": {
+    "min": 0.359,
+    "med": 0.49,
+    "avg": 1.669,
+    "p(90)": 3.915,
+    "p(95)": 4.394,
+    "p(99)": 20.166,
+    "max": 310.97
+  },
+  "endpoints": {
+    "product": {
+      "count": 129453,
+      "rate_per_second": 719.18,
+      "error_rate": 0,
+      "errors": 0,
+      "latency_ms": {
+        "min": 0.359,
+        "med": 0.482,
+        "avg": 1.284,
+        "p(90)": 0.767,
+        "p(95)": 1.297,
+        "p(99)": 19.078,
+        "max": 310.97
+      }
+    },
+    "list": {
+      "count": 14548,
+      "rate_per_second": 80.82,
+      "error_rate": 0,
+      "errors": 0,
+      "latency_ms": {
+        "min": 3.601,
+        "med": 4.137,
+        "avg": 5.091,
+        "p(90)": 4.819,
+        "p(95)": 6.264,
+        "p(99)": 24.566,
+        "max": 267.996
+      }
+    }
+  }
+}

@@ -4,7 +4,7 @@
 # from the ramp test (docs/PLAN.md, TASK-37). WARMUP and DURATION in seconds.
 
 cells:
-  - name: off
+  - name: "off"
     scenario: catalog.js
     rates: [400, 800, 1200, 1600]
     repetitions: 5

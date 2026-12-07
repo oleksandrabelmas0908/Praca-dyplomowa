@@ -46,6 +46,12 @@ Brak danych w runs.csv: przebiegi wykonane przed zapisem tych kolumn.
 
 Brak danych w runs.csv: przebiegi wykonane przed zapisem tych kolumn.
 
+### Sesje pomiarowe
+
+| Początek (UTC) | Koniec (UTC) | Przebiegi | Wersja kodu | CPU innych procesów hosta, mediana / maks. [rdzenie] |
+|---|---|---:|---|---|
+| 2026-11-13 11:25 | 2026-11-13 11:49 | 5 | brak danych | brak danych |
+
 Stałe zapisane w kodzie (opóźnienie symulowanego dostawcy płatności, rozmiar pamięci podręcznej, parametry outboxa) są opisane w `docs/PLAN.md`, sekcja *Constants*.
 
 ## Wyniki

@@ -2,19 +2,19 @@
 # started 30 s later (run.py), under Kafka and under the HTTP chain, below either knee
 # A cell is an entry here at one of its rates: <name>-<rate>, run repetitions times. Every entry
 # sets every flag, nothing is inherited from .env. Rates are the k6 RATE in requests per second,
-# from the ramp test (docs/PLAN.md, TASK-37). WARMUP and DURATION in seconds.
+# from make ramp on the measurement server (bench/ramp.py). WARMUP and DURATION in seconds.
 
 cells:
   - name: kafka
     scenario: orders.js
-    rates: [100]
+    rates: [60]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: async, UVICORN_WORKERS: 1, CACHE_ENABLED: true, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: http
     scenario: orders.js
-    rates: [100]
+    rates: [60]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: async, UVICORN_WORKERS: 1, CACHE_ENABLED: true, CACHE_TTL_SECONDS: 60, TRANSPORT: http, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}

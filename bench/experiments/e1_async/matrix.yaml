@@ -2,89 +2,89 @@
 # database. catalog.js for catalog alone, mixed.js for catalog and orders together
 # A cell is an entry here at one of its rates: <name>-<rate>, run repetitions times. Every entry
 # sets every flag, nothing is inherited from .env. Rates are the k6 RATE in requests per second,
-# from the ramp test (docs/PLAN.md, TASK-37). WARMUP and DURATION in seconds.
+# from make ramp on the measurement server (bench/ramp.py). WARMUP and DURATION in seconds.
 
 cells:
   - name: async-w1
     scenario: catalog.js
-    rates: [400, 800, 1200, 1600]
+    rates: [300, 450, 570, 740]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180}
     flags: {DB_DRIVER: async, UVICORN_WORKERS: 1, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: async-w2
     scenario: catalog.js
-    rates: [400, 800, 1200, 1600]
+    rates: [600, 900, 1250, 1600]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180}
     flags: {DB_DRIVER: async, UVICORN_WORKERS: 2, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: async-w4
     scenario: catalog.js
-    rates: [400, 800, 1200, 1600]
+    rates: [1000, 1500, 2100, 2750]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180}
     flags: {DB_DRIVER: async, UVICORN_WORKERS: 4, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: sync-w1
     scenario: catalog.js
-    rates: [400, 800, 1200, 1600]
+    rates: [300, 450, 570, 740]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180}
     flags: {DB_DRIVER: sync, UVICORN_WORKERS: 1, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: sync-w2
     scenario: catalog.js
-    rates: [400, 800, 1200, 1600]
+    rates: [600, 900, 1250, 1600]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180}
     flags: {DB_DRIVER: sync, UVICORN_WORKERS: 2, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: sync-w4
     scenario: catalog.js
-    rates: [400, 800, 1200, 1600]
+    rates: [1000, 1500, 2100, 2750]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180}
     flags: {DB_DRIVER: sync, UVICORN_WORKERS: 4, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: mixed-async-w1
     scenario: mixed.js
-    rates: [200, 300, 400, 500]
+    rates: [300, 480, 630, 820]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, READ_SHARE: 0.9, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: async, UVICORN_WORKERS: 1, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: mixed-async-w2
     scenario: mixed.js
-    rates: [200, 300, 400, 500]
+    rates: [500, 800, 1060, 1380]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, READ_SHARE: 0.9, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: async, UVICORN_WORKERS: 2, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: mixed-async-w4
     scenario: mixed.js
-    rates: [200, 300, 400, 500]
+    rates: [500, 820, 1060, 1380]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, READ_SHARE: 0.9, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: async, UVICORN_WORKERS: 4, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: mixed-sync-w1
     scenario: mixed.js
-    rates: [200, 300, 400, 500]
+    rates: [300, 480, 630, 820]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, READ_SHARE: 0.9, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: sync, UVICORN_WORKERS: 1, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: mixed-sync-w2
     scenario: mixed.js
-    rates: [200, 300, 400, 500]
+    rates: [500, 800, 1060, 1380]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, READ_SHARE: 0.9, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: sync, UVICORN_WORKERS: 2, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: mixed-sync-w4
     scenario: mixed.js
-    rates: [200, 300, 400, 500]
+    rates: [500, 820, 1060, 1380]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, READ_SHARE: 0.9, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: sync, UVICORN_WORKERS: 4, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}

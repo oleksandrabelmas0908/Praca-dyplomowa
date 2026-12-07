@@ -26,7 +26,7 @@ define CREATE_TOPICS
 	done
 endef
 
-# One configuration for make smoke, named as in its summary table, all of them when empty
+# One configuration for make smoke or make ramp, named as in its summary table, all when empty
 ENTRY ?=
 # make bench-*: one cell, <entry>-<rate> or a whole <entry>, all cells when empty; RERUN=1 runs
 # again what results/runs.csv already has
@@ -35,7 +35,7 @@ RERUN ?=
 EXPERIMENT = python3 -m bench.experiments.$(1).run $(if $(CELL),--cell $(CELL)) $(if $(RERUN),--rerun)
 ANALYSIS = python3 -m bench.experiments.$(1).analyze
 
-.PHONY: up down obs seed reset reset-topics smoke health lint \
+.PHONY: up down obs seed reset reset-topics smoke ramp health lint \
 	bench-e1 bench-e2 bench-e3 bench-e4a bench-e4b bench-e4c bench-e5 bench-e6 \
 	analyze-e1 analyze-e2 analyze-e3 analyze-e4a analyze-e4b analyze-e4c analyze-e5 analyze-e6 \
 	report-e1 report-e2 report-e3 report-e4a report-e4b report-e4c report-e5 report-e6
@@ -89,6 +89,11 @@ reset: reset-topics seed
 # while it runs and restores it, and leaves the stack down, volumes included
 smoke:
 	python3 -m bench.smoke $(ENTRY)
+
+# Every configuration in the experiment matrices at rising rates until it saturates, to set their
+# rates on the measurement host: hours. Rewrites .env and restores it, leaves the stack down
+ramp:
+	python3 -m bench.ramp $(ENTRY)
 
 # Every run of one experiment in bench/experiments/<name>, each from empty volumes: hours. Skips
 # the runs results/runs.csv already has, so a stopped one resumes. Leaves the stack down

@@ -12,6 +12,8 @@ const LIST_PAGES = 50;
 const LIST_LIMIT = 20;
 const MAX_LINES = 3;
 const CUSTOMERS = 10000;
+// PRODUCT_COUNT in catalog/seed.py
+const PRODUCTS = 100000;
 
 const TREND_STATS = ['min', 'med', 'avg', 'p(90)', 'p(95)', 'p(99)', 'max'];
 
@@ -110,12 +112,10 @@ function measured(scenarios) {
 
 export const summaryTrendStats = TREND_STATS;
 
+// No request to catalog: after a warm-up above the knee the sync driver is still working through
+// its backlog for minutes, and a request here would wait behind it and abort the measured run
 export function setup() {
-  const response = http.get(`${CATALOG_URL}/catalog/products?limit=1`, {
-    tags: { phase: 'setup' },
-  });
-  if (response.status !== 200) throw new Error(`catalog answered ${response.status}`);
-  return { products: response.json('total') };
+  return { products: PRODUCTS };
 }
 
 export function readCatalog(data) {

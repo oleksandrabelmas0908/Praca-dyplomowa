@@ -1,6 +1,8 @@
 """Runs py-spy in the catalog and orders containers for the whole measured run and saves a flame
-graph of each to raw/<run>.<service>.svg. py-spy pauses a process for every sample, 100 a second,
-so the latencies of these runs include the profiler.
+graph of each to raw/<run>.<service>.svg. --nonblocking reads the stacks without pausing the
+process: pausing it 100 times a second pushed both drivers past their knee at the E6 rate, and the
+sync driver's threads made py-spy fall behind and overrun the run. A sample can therefore catch a
+stack mid-change, which a flame graph averages out.
 """
 
 from __future__ import annotations
@@ -25,8 +27,8 @@ def profile(run: experiment.Run) -> Callable[[], None]:
             path = f"/tmp/{run.name}.svg"
             # PID 1 is Uvicorn, --subprocesses adds its workers when UVICORN_WORKERS is above 1
             command = ["docker", "exec", container, "py-spy", "record", "--pid", "1",
-                       "--subprocesses", "--duration", str(seconds), "--format", "flamegraph",
-                       "--output", path]  # fmt: skip
+                       "--subprocesses", "--nonblocking", "--duration", str(seconds),
+                       "--format", "flamegraph", "--output", path]  # fmt: skip
             process = subprocess.Popen(
                 command, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True
             )

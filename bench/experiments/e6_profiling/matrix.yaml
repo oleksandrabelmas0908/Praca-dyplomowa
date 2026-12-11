@@ -1,5 +1,6 @@
 # E6 profiling: py-spy on catalog and orders during the measured run (run.py), async and
-# sync, cache off, mixed.js near its knee
+# sync, cache off, mixed.js at 300/s: the highest rate both drivers hold in E1 (480 was invalid for
+# both), so py-spy, which runs in the profiled container and takes part of its CPU limit, has room
 # A cell is an entry here at one of its rates: <name>-<rate>, run repetitions times. Every entry
 # sets every flag, nothing is inherited from .env. Rates are the k6 RATE in requests per second,
 # from make ramp on the measurement server (bench/ramp.py). WARMUP and DURATION in seconds.
@@ -7,14 +8,14 @@
 cells:
   - name: async
     scenario: mixed.js
-    rates: [450]
+    rates: [300]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, READ_SHARE: 0.9, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: async, UVICORN_WORKERS: 1, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
 
   - name: sync
     scenario: mixed.js
-    rates: [450]
+    rates: [300]
     repetitions: 5
     params: {WARMUP: 60, DURATION: 180, READ_SHARE: 0.9, NO_STOCK_SHARE: 0.1}
     flags: {DB_DRIVER: sync, UVICORN_WORKERS: 1, CACHE_ENABLED: false, CACHE_TTL_SECONDS: 60, TRANSPORT: kafka, KAFKA_PARTITIONS: 3, INVENTORY_REPLICAS: 1, PAYMENTS_REPLICAS: 1, BILLING_WORKER_REPLICAS: 1, CELERY_CONCURRENCY: 2}
